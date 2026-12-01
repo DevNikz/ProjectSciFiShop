@@ -1,21 +1,16 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 /// <summary>
 /// The save slot list: Save, Load and Delete per slot, and a New Save button. Works as a desktop app, on
-/// its own, or in the main menu scene (no SaveManager there: it can only load, by asking the game scene to
-/// load the slot). BuiltIn mode makes the window in code; Custom mode uses the scene objects below.
+/// its own, or in the main menu scene (no SaveManager there: it can only load, by raising LoadRequested
+/// for the menu, which starts the game scene with that slot). BuiltIn mode makes the window in code;
+/// Custom mode uses the scene objects below.
 /// </summary>
 public class SaveLoadScreen : WindowScreen
 {
-    [Header("Game scene (used where there is no SaveManager, e.g. the main menu)")]
-    [Tooltip("Scene loaded when a slot is picked in the main menu. It must be in Build Settings.")]
-    [SerializeField]
-    string gameSceneName = "_MainMenu";
-
     [Header("Custom layout (Custom mode only)")]
     [Tooltip("Rows are created here (e.g. a ScrollRect content).")]
     [SerializeField]
@@ -39,6 +34,12 @@ public class SaveLoadScreen : WindowScreen
     readonly List<SaveSlotInfo> _slots = new();
     readonly List<SaveSlotRow> _rows = new();
     SaveManager _subscribed;
+
+    /// <summary>
+    /// Raised with the slot id when a slot is picked where there is no SaveManager (the main menu).
+    /// The listener starts the game scene with that slot.
+    /// </summary>
+    public event System.Action<string> LoadRequested;
 
     public override ScreenId Id => ScreenId.SaveLoad;
     protected override string DefaultTitle => "Save / Load";
@@ -237,8 +238,16 @@ public class SaveLoadScreen : WindowScreen
                 SetStatus("Load failed. See the console.");
             return;
         }
-        SaveSession.RequestLoad(info.slotId); // main menu: the game scene loads it when it starts
-        SceneManager.LoadScene(gameSceneName);
+        if (LoadRequested == null)
+        {
+            Debug.LogWarning(
+                $"{name}: no SaveManager and nothing listens to LoadRequested, so this slot can't be loaded here.",
+                this
+            );
+            SetStatus("Can't load here.");
+            return;
+        }
+        LoadRequested.Invoke(info.slotId); // main menu: the menu starts the game scene with this slot
     }
 
     void HandleDelete(SaveSlotInfo info)

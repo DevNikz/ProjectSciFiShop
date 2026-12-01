@@ -460,6 +460,8 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
 
         ReleaseReservations();
         RebuildCollectedOrder();
+        if (HasOrder)
+            yield return WaitForQueueSpotRoutine(shelves);
         destination = null;
         Destroy(shoppingMarker.gameObject);
         shoppingMarker = null;
@@ -483,6 +485,17 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
             JoinCheckoutQueue();
             if (!registered)
                 LeaveStore();
+        }
+    }
+
+    // Queue is full: keep the basket and wander inside the store until a spot opens.
+    // Nothing yields between the last IsFull check and JoinCheckoutQueue, so a free spot cannot be lost.
+    IEnumerator WaitForQueueSpotRoutine(List<ShelfInventory> shelves)
+    {
+        while (checkoutQueue != null && checkoutQueue.IsFull)
+        {
+            yield return WalkToRoutine(PickWanderPoint(shelves), float.PositiveInfinity);
+            yield return null; // a frame every pass, so an unreachable point never spins
         }
     }
 

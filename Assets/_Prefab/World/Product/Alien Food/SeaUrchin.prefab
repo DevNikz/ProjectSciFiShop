@@ -261,7 +261,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 10e6fbfa16c62e847b78673a6c492bc7, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ProductCarriable
-  definition: {fileID: 11400000, guid: 97fcf8258d74ed74db7d9fc6f3819181, type: 2}
+  definition: {fileID: 11400000, guid: 4c2e1a2b8d9cc0144b0fe4929711aab4, type: 2}
   displayName: FreshCream
   icon: {fileID: 0}
 --- !u!114 &-2858077689350854117

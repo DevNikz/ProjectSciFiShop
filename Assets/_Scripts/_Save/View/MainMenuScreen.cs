@@ -1,13 +1,12 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 /// <summary>
 /// A minimal main menu: New Game, Continue (newest save), Load, Settings, Quit. Put it on an object in a
 /// menu scene; in BuiltIn mode that is all the scene needs. Starting a game asks the game scene to load
-/// through SaveSession, so the menu scene needs no SaveManager. BuiltIn mode makes the layout in code;
+/// through SaveSession and the SceneTransition fade, so the menu scene needs no SaveManager. BuiltIn mode makes the layout in code;
 /// Custom mode uses the scene objects below (every button is optional).
 /// </summary>
 public class MainMenuScreen : MonoBehaviour
@@ -65,6 +64,7 @@ public class MainMenuScreen : MonoBehaviour
     readonly List<SaveSlotInfo> _slots = new();
     GameObject _canvasRoot;
     bool _subOpen;
+    SaveLoadScreen _listening; // the load screen whose LoadRequested this menu is subscribed to
 
     void OnEnable()
     {
@@ -100,6 +100,9 @@ public class MainMenuScreen : MonoBehaviour
         RemoveClick(loadButton, HandleLoad);
         RemoveClick(settingsButton, HandleSettings);
         RemoveClick(quitButton, HandleQuit);
+        if (_listening != null)
+            _listening.LoadRequested -= StartGame;
+        _listening = null;
         var input = InputManager.Instance; // null only while quitting
         if (input != null)
             input.ExitUIMode(this);
@@ -149,19 +152,28 @@ public class MainMenuScreen : MonoBehaviour
         return null;
     }
 
-    void HandleNewGame()
-    {
-        SaveSession.RequestNewGame();
-        SceneManager.LoadScene(gameSceneName);
-    }
+    void HandleNewGame() => StartGame(null);
 
     void HandleContinue()
     {
         string slotId = FindNewestCompatible();
-        if (slotId == null)
-            return;
-        SaveSession.RequestLoad(slotId);
-        SceneManager.LoadScene(gameSceneName);
+        if (slotId != null)
+            StartGame(slotId);
+    }
+
+    // The one way into the game scene: a slot id loads that save, null starts a new game.
+    // The scene changes behind a fade; with a slot, the fade holds until the save is back.
+    void StartGame(string slotId)
+    {
+        bool loadsSave = !string.IsNullOrEmpty(slotId);
+        if (loadsSave)
+            SaveSession.RequestLoad(slotId);
+        else
+            SaveSession.RequestNewGame();
+
+        var transition = SceneTransition.Instance; // null only while quitting
+        if (transition == null || !transition.LoadScene(gameSceneName, loadsSave))
+            SaveSession.RequestNewGame(); // the scene did not change: forget the request
     }
 
     void HandleLoad()
@@ -196,6 +208,13 @@ public class MainMenuScreen : MonoBehaviour
             saveLoadScreen = CreateChildScreen<SaveLoadScreen>("[LoadScreen]");
         if (settingsScreen == null)
             settingsScreen = CreateChildScreen<SettingsScreen>("[SettingsScreen]");
+
+        if (_listening == saveLoadScreen)
+            return;
+        if (_listening != null)
+            _listening.LoadRequested -= StartGame;
+        _listening = saveLoadScreen;
+        _listening.LoadRequested += StartGame;
     }
 
     T CreateChildScreen<T>(string objectName)

@@ -114,9 +114,16 @@ public class SaveManager : MonoBehaviour
     {
         yield return null;
         if (SaveSession.TryConsume(out string slotId))
-            TryLoad(slotId);
-        else if (loadLatestOnStart)
-            TryLoadLatest();
+        {
+            if (!TryLoad(slotId))
+                SaveSession.EndLoad(); // the transition must not wait for a load that never started
+        }
+        else
+        {
+            SaveSession.EndLoad(); // a new game: nothing to wait for
+            if (loadLatestOnStart)
+                TryLoadLatest();
+        }
     }
 
     private void HandleDayEnded(DaySummary summary)
@@ -302,6 +309,7 @@ public class SaveManager : MonoBehaviour
             day.Resume();
 
         _finishLoad = null;
+        SaveSession.EndLoad();
         Loaded?.Invoke(slotId);
     }
 
@@ -312,14 +320,23 @@ public class SaveManager : MonoBehaviour
             return;
         SaveStorage.ApplyTo(world.settings, settings.path);
 
-        // Unused pool units are not part of the world: skip them for this write only.
+        // Unused pool units are not part of the world, and stocked products are saved by their shelf
+        // (ShelfSaveAdapter respawns them): skip both for this write only.
         var idle = new List<ES3AutoSave>();
         foreach (var autoSave in world.autoSaves)
         {
             if (autoSave == null || !autoSave.enabled)
                 continue;
             var carriable = autoSave.GetComponent<Carriable>();
-            if (carriable != null && CarriablePool.IsPooledIdle(carriable))
+            if (
+                carriable != null
+                && (
+                    CarriablePool.IsPooledIdle(carriable)
+                    || (
+                        carriable.TryGetComponent(out ShelfProduct product) && product.Shelf != null
+                    )
+                )
+            )
                 idle.Add(autoSave);
         }
         foreach (var autoSave in idle)

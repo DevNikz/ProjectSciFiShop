@@ -57,6 +57,9 @@ MonoBehaviour:
   - {fileID: 351884225398076356}
   - {fileID: 4832040980395455581}
   - {fileID: 6699555188365960492}
+  generatedSlotCount: 8
+  slotSpacing: 1.5
+  generateOnAwake: 1
   autoCompleteCheckout: 1
   automaticCheckoutDelay: 5
 --- !u!114 &2863112117166004368
@@ -75,8 +78,8 @@ MonoBehaviour:
   checkoutQueue: {fileID: 6960788563269960902}
   spawnPoints:
   - {fileID: 4416834602189438255}
-  secondsBetweenCustomers: 10
-  maximumActiveCustomers: 4
+  secondsBetweenCustomers: 6
+  maximumActiveCustomers: 10
   beginSpawningOnStart: 1
 --- !u!1 &2039173297409740593
 GameObject:

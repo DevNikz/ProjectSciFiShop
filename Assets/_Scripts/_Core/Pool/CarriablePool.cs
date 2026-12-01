@@ -138,6 +138,22 @@ public static class CarriablePool
     }
 
     /// <summary>
+    /// For a unit that waits idle in the pool but was brought back into the world by something else
+    /// (a loaded save). Marks it in use so the pool never hands it out again, runs the spawn hooks and
+    /// activates it. False if it is not an idle pooled unit.
+    /// </summary>
+    public static bool TryClaimIdle(Carriable pickup)
+    {
+        if (pickup == null || !s_items.TryGetValue(pickup, out var item) || item.InUse)
+            return false;
+        item.InUse = true;
+        for (int i = 0; i < item.Poolables.Length; i++)
+            item.Poolables[i].OnPoolSpawn();
+        item.Tr.gameObject.SetActive(true);
+        return true;
+    }
+
+    /// <summary>
     /// Takes a pickup back. True = handled (returned now, or already back). False = the caller
     /// destroys it: not from this pool, or it is stored in a box and the box must let go first.
     /// </summary>
@@ -202,7 +218,8 @@ public static class CarriablePool
         while (pool.Free.Count > 0)
         {
             var item = pool.Free.Pop();
-            if ((object)item.Pickup != null && item.Pickup != null) // skip destroyed
+            // Skip destroyed units and units TryClaimIdle already took (a stale entry of the stack).
+            if ((object)item.Pickup != null && item.Pickup != null && !item.InUse)
                 return item;
         }
         return null;
