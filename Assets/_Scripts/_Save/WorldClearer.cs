@@ -14,9 +14,7 @@ public static class WorldClearer
             FindObjectsInactive.Include,
             FindObjectsSortMode.None
         );
-        int removed = 0,
-            pooled = 0,
-            destroyed = 0;
+        int removed = 0;
         foreach (var marker in markers)
         {
             if (marker == null)
@@ -30,21 +28,14 @@ public static class WorldClearer
             if (product != null)
             {
                 ProductPool.Release(product); // pooled, or destroyed if the pool refuses it
-                pooled++;
             }
-            else if (carriable != null && CarriablePool.TryRelease(carriable))
-                pooled++;
-            else
+            else if (carriable == null || !CarriablePool.TryRelease(carriable))
             {
                 go.SetActive(false); // gone right away, Destroy waits for the end of the frame
                 Object.Destroy(go);
-                destroyed++;
             }
             removed++;
         }
-        Debug.Log(
-            $"WorldClearer: [diag] frame={Time.frameCount} removed {removed} spawned object(s) ({pooled} to the pool, {destroyed} destroyed)."
-        );
         return removed;
     }
 }

@@ -554,12 +554,6 @@ public class ShelfInventory : MonoBehaviour
 
     void ReleaseEntry(Entry entry, bool defer = false)
     {
-        // TEMP DIAGNOSTIC: who is taking items off the shelf (the stack names the caller).
-        Debug.LogWarning(
-            $"{name}: [diag] ReleaseEntry '{(entry.item != null ? entry.item.name : "(destroyed)")}' "
-                + $"defer={defer} frame={Time.frameCount}\n{new System.Diagnostics.StackTrace(1, true)}",
-            this
-        );
         if (entry.product != null)
             entry.product.Shelf = null;
         entries.Remove(entry);

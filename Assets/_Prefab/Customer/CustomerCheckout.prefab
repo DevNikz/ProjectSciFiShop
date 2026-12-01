@@ -11,6 +11,7 @@ GameObject:
   - component: {fileID: 4331704561665693474}
   - component: {fileID: 6960788563269960902}
   - component: {fileID: 2863112117166004368}
+  - component: {fileID: 4802331516109712027}
   m_Layer: 0
   m_Name: CustomerCheckout
   m_TagString: Untagged
@@ -81,6 +82,19 @@ MonoBehaviour:
   secondsBetweenCustomers: 6
   maximumActiveCustomers: 10
   beginSpawningOnStart: 1
+--- !u!114 &4802331516109712027
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1720947731298391329}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 92e34b1440bdfa644823a21b3cf981a3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CustomerSpawnerSaveAdapter
+  secondsUntilNextSpawn: 0
 --- !u!1 &2039173297409740593
 GameObject:
   m_ObjectHideFlags: 0

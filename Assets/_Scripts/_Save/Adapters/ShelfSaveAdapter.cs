@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -16,7 +15,6 @@ public class ShelfSaveAdapter : SaveParticipant
     public List<int> slotIndices = new();
 
     ShelfInventory _shelf;
-    readonly List<Carriable> _restored = new(); // TEMP DIAGNOSTIC: what AfterLoad stocked
 
     protected override void Awake()
     {
@@ -56,18 +54,8 @@ public class ShelfSaveAdapter : SaveParticipant
     public override void AfterLoad()
     {
         int count = Mathf.Min(definitions.Count, slotIndices.Count);
-        int nulls = 0; // TEMP DIAGNOSTIC
-        foreach (var definition in definitions)
-            if (definition == null)
-                nulls++;
-        Debug.Log(
-            $"{name}: [diag] AfterLoad frame={Time.frameCount}: {definitions.Count} definition(s), {nulls} null, "
-                + $"{slotIndices.Count} slot index(es). {DescribeWorldProducts()}",
-            this
-        );
-
-        _restored.Clear();
-        int missing = 0,
+        int restored = 0,
+            missing = 0,
             failed = 0;
         for (int i = 0; i < count; i++)
         {
@@ -98,64 +86,13 @@ public class ShelfSaveAdapter : SaveParticipant
                 failed++;
                 continue;
             }
-            _restored.Add(spawned.Carriable);
+            restored++;
         }
         if (missing > 0 || failed > 0)
             Debug.LogWarning(
-                $"{name}: restored {_restored.Count} of {count} saved item(s). "
+                $"{name}: restored {restored} of {count} saved item(s). "
                     + $"{missing} had no ProductDefinition (its saved reference did not resolve), {failed} could not be stocked.",
                 this
             );
-        StartCoroutine(WatchAfterLoad()); // TEMP DIAGNOSTIC
-    }
-
-    // TEMP DIAGNOSTIC: how many products exist in the scene right now.
-    static string DescribeWorldProducts()
-    {
-        var all = FindObjectsByType<ProductCarriable>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None
-        );
-        int active = 0;
-        foreach (var p in all)
-            if (p.gameObject.activeInHierarchy)
-                active++;
-        return $"Products in scene: {all.Length} ({active} active).";
-    }
-
-    // TEMP DIAGNOSTIC: where is each restored item at +0.1, 0.5, 1 and 2 seconds?
-    IEnumerator WatchAfterLoad()
-    {
-        float[] checkpoints = { 0.1f, 0.5f, 1f, 2f };
-        float elapsed = 0f;
-        foreach (float t in checkpoints)
-        {
-            yield return new WaitForSeconds(t - elapsed);
-            elapsed = t;
-            var lines = new System.Text.StringBuilder(
-                $"{name}: [load watch +{t}s] frame={Time.frameCount} {_restored.Count} restored, "
-                    + $"{_shelf.Count} stocked. {DescribeWorldProducts()}"
-            );
-            int shown = 0;
-            foreach (var item in _restored)
-            {
-                if (++shown > 3)
-                    break;
-                if (item == null)
-                {
-                    lines.Append("\n  (destroyed)");
-                    continue;
-                }
-                bool stocked = item.TryGetComponent(out ShelfProduct p) && p.Shelf == _shelf;
-                var renderer = item.GetComponentInChildren<Renderer>(true);
-                lines.Append(
-                    $"\n  {item.name}: activeInHierarchy={item.gameObject.activeInHierarchy} "
-                        + $"stocked={stocked} kinematic={(item.Body != null && item.Body.isKinematic)} "
-                        + $"parent={(item.transform.parent != null ? item.transform.parent.name : "none")} "
-                        + $"pos={item.transform.position} renderer={(renderer != null ? renderer.enabled.ToString() : "none")}"
-                );
-            }
-            Debug.Log(lines.ToString(), this);
-        }
     }
 }

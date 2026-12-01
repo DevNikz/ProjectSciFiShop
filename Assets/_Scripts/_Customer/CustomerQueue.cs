@@ -90,6 +90,25 @@ public class CustomerQueue : MonoBehaviour
         return true;
     }
 
+    /// <summary>Slot in the line (0 = being served), or -1 if the customer is not in it.</summary>
+    public int IndexOf(CustomerAI customer) => customers.IndexOf(customer);
+
+    /// <summary>
+    /// Load: joins and re-sorts the line by each customer's saved slot, so customers can rejoin in any order.
+    /// </summary>
+    public bool JoinRestored(CustomerAI customer)
+    {
+        if (customer == null || customers.Contains(customer) || checkoutPoint == null || IsFull)
+            return false;
+
+        customers.Add(customer);
+        customers.Sort((a, b) => a.SavedQueueIndex.CompareTo(b.SavedQueueIndex));
+        customer.SetQueue(this);
+        RefreshDestinations();
+        QueueChanged?.Invoke();
+        return true;
+    }
+
     public void Leave(CustomerAI customer)
     {
         if (customer == null || !customers.Remove(customer))

@@ -2,14 +2,17 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Saves and loads the whole game with Easy Save 3, one file per slot: the shop numbers (coins, prices,
 /// orders, day, progression, furniture orders) under their own keys, and the world (spawned boxes,
 /// products, coins, furniture, shelves) through the scene's Easy Save 3 Manager. It autosaves when a day
 /// ends into the "autosave" slot. Needs a CurrencyManager, PriceBook, OrderManager and DayManager in the
-/// scene. Customers are not saved: a save made mid-day loads with an empty shop floor.
+/// scene. Customers are saved too (CustomerSaveAdapter), and the spawner's timer (CustomerSpawnerSaveAdapter).
 /// Set the Easy Save 3 Manager's Load Event and Save Event to None: this script decides when.
+/// Loading from inside the game goes through TryLoadViaSceneReload: the scene restarts behind the
+/// transition fade and the save is loaded as the scene starts, like a load from the main menu.
 /// </summary>
 public class SaveManager : MonoBehaviour
 {
@@ -221,9 +224,9 @@ public class SaveManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Loads the slot. The file is read and checked first, so a bad slot changes nothing. The world
-    /// comes back over the next frames, then Loaded is raised. False if there is no readable, compatible
-    /// save or a manager is missing.
+    /// Loads the slot into the running scene. The file is read and checked first, so a bad slot changes
+    /// nothing. The world comes back over the next frames, then Loaded is raised. False if there is no
+    /// readable, compatible save or a manager is missing. In-game loads use TryLoadViaSceneReload instead.
     /// </summary>
     public bool TryLoad(string slotId)
     {
@@ -236,19 +239,8 @@ public class SaveManager : MonoBehaviour
         }
         if (!TryGetManagers("load", out Managers m))
             return false;
-        if (!SaveStorage.TryReadMeta(slotId, out SaveSlotInfo info))
-        {
-            Debug.LogWarning($"{name}: no readable save in slot '{slotId}'.", this);
+        if (!IsSlotLoadable(slotId, out _))
             return false;
-        }
-        if (!info.IsCompatible)
-        {
-            Debug.LogError(
-                $"{name}: save version {info.version} is not supported (expected {CurrentVersion}). The file was left untouched.",
-                this
-            );
-            return false;
-        }
 
         var settings = SaveStorage.SlotSettings(slotId);
         try
@@ -283,7 +275,63 @@ public class SaveManager : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Restarts the active scene behind the transition fade, then loads the slot as the scene starts.
+    /// The slot is checked first, so a bad slot does not restart anything. True once the restart began:
+    /// this SaveManager is destroyed with the scene, so Loaded is raised by the new one. False (nothing
+    /// changed) if busy, the slot is not loadable, or the transition refused.
+    /// </summary>
+    public bool TryLoadViaSceneReload(string slotId)
+    {
+        if (string.IsNullOrEmpty(slotId))
+            return false;
+        if (IsBusy)
+        {
+            Debug.LogWarning($"{name}: busy loading, so the load was skipped.", this);
+            return false;
+        }
+        if (!IsSlotLoadable(slotId, out _))
+            return false;
+
+        var transition = SceneTransition.Instance; // null only while quitting
+        if (transition == null || transition.IsBusy)
+        {
+            Debug.LogWarning(
+                $"{name}: a scene change is already running, so the load was skipped.",
+                this
+            );
+            return false;
+        }
+
+        SaveSession.RequestLoad(slotId);
+        if (!transition.LoadScene(SceneManager.GetActiveScene().name, true))
+        {
+            SaveSession.RequestNewGame(); // the scene did not change: forget the request
+            return false;
+        }
+        return true;
+    }
+
     public bool DeleteSlot(string slotId) => SaveStorage.DeleteSlot(slotId);
+
+    // True if the slot has a readable save this version can load. Logs why not.
+    private bool IsSlotLoadable(string slotId, out SaveSlotInfo info)
+    {
+        if (!SaveStorage.TryReadMeta(slotId, out info))
+        {
+            Debug.LogWarning($"{name}: no readable save in slot '{slotId}'.", this);
+            return false;
+        }
+        if (!info.IsCompatible)
+        {
+            Debug.LogError(
+                $"{name}: save version {info.version} is not supported (expected {CurrentVersion}). The file was left untouched.",
+                this
+            );
+            return false;
+        }
+        return true;
+    }
 
     // Objects made by the load have woken up, but not started: wait before the participants rebuild.
     private IEnumerator FinishLoad(string slotId, DayManager day)

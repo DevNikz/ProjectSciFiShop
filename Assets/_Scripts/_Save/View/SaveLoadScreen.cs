@@ -6,7 +6,8 @@ using UnityEngine.UI;
 /// <summary>
 /// The save slot list: Save, Load and Delete per slot, and a New Save button. Works as a desktop app, on
 /// its own, or in the main menu scene (no SaveManager there: it can only load, by raising LoadRequested
-/// for the menu, which starts the game scene with that slot). BuiltIn mode makes the window in code;
+/// for the menu, which starts the game scene with that slot). In the game, Load restarts the scene behind
+/// the transition fade and loads the slot as it starts. BuiltIn mode makes the window in code;
 /// Custom mode uses the scene objects below.
 /// </summary>
 public class SaveLoadScreen : WindowScreen
@@ -230,13 +231,11 @@ public class SaveLoadScreen : WindowScreen
     void HandleLoad(SaveSlotInfo info)
     {
         var manager = SaveManager.Instance;
-        if (manager != null) // in the game: load into the running scene
+        if (manager != null) // in the game: restart the scene, which loads the slot as it starts
         {
-            if (manager.TryLoad(info.slotId))
-                Close();
-            else
+            if (!manager.TryLoadViaSceneReload(info.slotId))
                 SetStatus("Load failed. See the console.");
-            return;
+            return; // on success the scene reload closes this window
         }
         if (LoadRequested == null)
         {
