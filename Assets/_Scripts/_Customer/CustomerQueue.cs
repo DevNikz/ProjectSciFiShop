@@ -10,14 +10,48 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public class CustomerQueue : MonoBehaviour
 {
-    [SerializeField] Transform checkoutPoint;
-    [SerializeField] Transform exitPoint;
-    [Tooltip("Waiting positions behind the checkout point, ordered nearest-to-farthest from the cashier.")]
-    [SerializeField] Transform[] queueSlots = Array.Empty<Transform>();
+    [SerializeField]
+    Transform checkoutPoint;
+
+    [SerializeField]
+    Transform exitPoint;
+
+    [Tooltip(
+        "Waiting positions behind the checkout point, ordered nearest-to-farthest from the cashier."
+    )]
+    [SerializeField]
+    Transform[] queueSlots = Array.Empty<Transform>();
+
+    [Header("Slot Generation")]
+    [Tooltip(
+        "How many waiting slots to generate behind the Checkout Point. Capacity is this plus the checkout spot."
+    )]
+    [SerializeField, Min(0)]
+    int generatedSlotCount = 5;
+
+    [Tooltip(
+        "Distance in metres between generated slots, along the Checkout Point's back direction (-forward)."
+    )]
+    [SerializeField, Min(0.1f)]
+    float slotSpacing = 1f;
+
+    [Tooltip(
+        "Replace Queue Slots with generated ones when the scene starts. Turn off to keep hand-placed slots."
+    )]
+    [SerializeField]
+    bool generateOnAwake = true;
+
     [Header("Testing")]
-    [Tooltip("For testing movement before the cashier exists, automatically finish the front customer's checkout.")]
-    [SerializeField] bool autoCompleteCheckout;
-    [SerializeField, Min(0.1f)] float automaticCheckoutDelay = 3f;
+    [Tooltip(
+        "For testing movement before the cashier exists, automatically finish the front customer's checkout."
+    )]
+    [SerializeField]
+    bool autoCompleteCheckout;
+
+    [SerializeField, Min(0.1f)]
+    float automaticCheckoutDelay = 3f;
+
+    const string GeneratedContainerName = "Generated Queue Slots";
 
     readonly List<CustomerAI> customers = new();
 
@@ -28,6 +62,15 @@ public class CustomerQueue : MonoBehaviour
     public int Count => customers.Count;
     public Transform ExitPoint => exitPoint;
 
+    /// <summary>True when every queue slot and the checkout spot are taken. Join refuses new customers.</summary>
+    public bool IsFull => customers.Count > (queueSlots != null ? queueSlots.Length : 0);
+
+    void Awake()
+    {
+        if (generateOnAwake)
+            GenerateQueueSlots();
+    }
+
     public bool Join(CustomerAI customer)
     {
         if (customer == null || customers.Contains(customer))
@@ -37,8 +80,29 @@ public class CustomerQueue : MonoBehaviour
             Debug.LogError($"{name}: assign a Checkout Point before spawning customers.", this);
             return false;
         }
+        if (IsFull)
+            return false;
 
         customers.Add(customer);
+        customer.SetQueue(this);
+        RefreshDestinations();
+        QueueChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>Slot in the line (0 = being served), or -1 if the customer is not in it.</summary>
+    public int IndexOf(CustomerAI customer) => customers.IndexOf(customer);
+
+    /// <summary>
+    /// Load: joins and re-sorts the line by each customer's saved slot, so customers can rejoin in any order.
+    /// </summary>
+    public bool JoinRestored(CustomerAI customer)
+    {
+        if (customer == null || customers.Contains(customer) || checkoutPoint == null || IsFull)
+            return false;
+
+        customers.Add(customer);
+        customers.Sort((a, b) => a.SavedQueueIndex.CompareTo(b.SavedQueueIndex));
         customer.SetQueue(this);
         RefreshDestinations();
         QueueChanged?.Invoke();
@@ -72,6 +136,66 @@ public class CustomerQueue : MonoBehaviour
     {
         if (CurrentCustomer != null)
             CompleteCheckout(CurrentCustomer);
+    }
+
+    /// <summary>Rebuilds Queue Slots as a straight line behind the Checkout Point.</summary>
+    [ContextMenu("Generate Queue Slots")]
+    void GenerateQueueSlots()
+    {
+        if (checkoutPoint == null)
+        {
+            Debug.LogError($"{name}: assign a Checkout Point before generating queue slots.", this);
+            return;
+        }
+
+#if UNITY_EDITOR
+        if (!Application.isPlaying)
+            UnityEditor.Undo.RecordObject(this, "Generate Queue Slots");
+#endif
+        ClearGeneratedSlots();
+
+        var container = new GameObject(GeneratedContainerName).transform;
+        container.SetParent(transform, false);
+        var slots = new Transform[generatedSlotCount];
+        for (int i = 0; i < slots.Length; i++)
+        {
+            var slot = new GameObject($"Queue {i + 1}").transform;
+            slot.SetParent(container, false);
+            slot.SetPositionAndRotation(
+                checkoutPoint.position - checkoutPoint.forward * (slotSpacing * (i + 1)),
+                checkoutPoint.rotation
+            );
+            slots[i] = slot;
+        }
+        queueSlots = slots;
+
+#if UNITY_EDITOR
+        if (!Application.isPlaying)
+        {
+            UnityEditor.Undo.RegisterCreatedObjectUndo(
+                container.gameObject,
+                "Generate Queue Slots"
+            );
+            UnityEditor.EditorUtility.SetDirty(this);
+        }
+#endif
+    }
+
+    void ClearGeneratedSlots()
+    {
+        var existing = transform.Find(GeneratedContainerName);
+        if (existing == null)
+            return;
+
+#if UNITY_EDITOR
+        if (!Application.isPlaying)
+        {
+            UnityEditor.Undo.DestroyObjectImmediate(existing.gameObject);
+            return;
+        }
+#endif
+        existing.SetParent(null); // Destroy is deferred; detach so it is not found again
+        Destroy(existing.gameObject);
     }
 
     internal void NotifyCustomerReady(CustomerAI customer)

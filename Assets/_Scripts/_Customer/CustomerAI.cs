@@ -34,6 +34,24 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
     [SerializeField, Min(0f)]
     float spawnPause = 1f;
 
+    [Header("Appearance")]
+    [Tooltip(
+        "Each customer gets a repeatable height between these values (metres). The default NavMeshAgent height is 2."
+    )]
+    [SerializeField, Min(0.5f)]
+    float minimumHeight = 1.6f;
+
+    [SerializeField, Min(0.5f)]
+    float maximumHeight = 2f;
+
+    [Tooltip("Body mesh. Stretched vertically to match the customer's height.")]
+    [SerializeField]
+    Transform capsuleVisual;
+
+    [Tooltip("Head mesh. Scaled uniformly and raised to match the customer's height.")]
+    [SerializeField]
+    Transform headVisual;
+
     [Header("Movement")]
     [Tooltip(
         "Off uses simple direct movement between queue markers. Turn this on later when the store has a reliable NavMesh."
@@ -158,6 +176,8 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
     [SerializeField, Min(0f)]
     float arcHeight = 0.25f;
 
+    const float DefaultHeight = 2f; // default NavMeshAgent height the authored meshes are sized for
+
     sealed class ShoppingItem
     {
         public ShelfInventory shelf;
@@ -196,6 +216,8 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
     float nextCheckoutAttempt;
     int chosenCashOverpay = -1;
     readonly List<CustomerOrderLine> order = new();
+    float shoppingDeadline; // Time.time the customer gives up looking. 0 = not set yet
+    int savedQueueIndex = int.MaxValue; // queue slot from a loaded save, used to sort the line
 
     public readonly struct CustomerOrderLine
     {
@@ -218,12 +240,68 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
     public bool IsCheckingOut => checkoutStarted;
     public bool HasOrder => order.Count > 0;
     public IReadOnlyList<CustomerOrderLine> Order => order;
+    public bool IsInQueue => registered;
+    internal int SavedQueueIndex => savedQueueIndex;
+
+    /// <summary>Seconds of looking left, or -1 if the customer has not started shopping yet.</summary>
+    public float RemainingLifetime =>
+        shoppingRoutine != null && shoppingDeadline > 0f
+            ? Mathf.Max(0f, shoppingDeadline - Time.time)
+            : -1f;
 
     void Awake()
     {
         agent = GetComponent<NavMeshAgent>();
         if (agent != null && !useNavMeshAgent)
             agent.enabled = false;
+
+        ApplyHeight(GetDeterministicHeight());
+    }
+
+    // Same customer, same height: seeded by the instance id, so global Random state is untouched.
+    float GetDeterministicHeight()
+    {
+        var seeded = new System.Random(GetInstanceID());
+        float t = (float)seeded.NextDouble();
+        return Mathf.Lerp(minimumHeight, Mathf.Max(minimumHeight, maximumHeight), t);
+    }
+
+    // The meshes are authored for DefaultHeight, so their current scale and Y position are the baseline.
+    void ApplyHeight(float height)
+    {
+        float k = height / DefaultHeight;
+        if (agent != null)
+            agent.height = height;
+
+        if (capsuleVisual != null)
+        {
+            var scale = capsuleVisual.localScale;
+            scale.y *= k; // width stays fixed
+            capsuleVisual.localScale = scale;
+            capsuleVisual.localPosition = ScaleY(capsuleVisual.localPosition, k);
+        }
+        else
+            Debug.LogWarning(
+                $"{name}: Capsule Visual not assigned, so height only changes the agent.",
+                this
+            );
+
+        if (headVisual != null)
+        {
+            headVisual.localScale *= k; // proportional head
+            headVisual.localPosition = ScaleY(headVisual.localPosition, k);
+        }
+        else
+            Debug.LogWarning(
+                $"{name}: Head Visual not assigned, so height only changes the agent.",
+                this
+            );
+    }
+
+    static Vector3 ScaleY(Vector3 position, float factor)
+    {
+        position.y *= factor;
+        return position;
     }
 
     void Start()
@@ -318,10 +396,12 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
         registered = checkoutQueue.Join(this);
     }
 
-    IEnumerator ShopAfterSpawnPause()
+    // resumeLifetime >= 0 continues a loaded save: no spawn pause, and that many seconds of looking left.
+    IEnumerator ShopAfterSpawnPause(float resumeLifetime = -1f)
     {
+        bool isResuming = resumeLifetime >= 0f;
         State = CustomerState.Shopping;
-        if (spawnPause > 0f)
+        if (spawnPause > 0f && !isResuming)
             yield return new WaitForSeconds(spawnPause);
 
         var shelves = new List<ShelfInventory>();
@@ -332,15 +412,19 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
                 this
             );
         BuildWantList(shelves);
+        if (isResuming)
+            SubtractBasketFromWants();
         shoppingMarker = new GameObject("Customer Shelf Destination").transform;
         shoppingMarker.SetParent(transform.parent, false);
 
-        float deadline =
-            Time.time
-            + UnityEngine.Random.Range(
+        float lifetime = isResuming
+            ? resumeLifetime
+            : UnityEngine.Random.Range(
                 minimumLifetime,
                 Mathf.Max(minimumLifetime, maximumLifetime)
             );
+        shoppingDeadline = Time.time + lifetime;
+        float deadline = shoppingDeadline;
         ticketWaitStart = -1f;
         if (!StoreBounds.IsInsideStore(transform.position))
             yield return WalkIntoStoreRoutine(deadline);
@@ -392,10 +476,13 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
 
         ReleaseReservations();
         RebuildCollectedOrder();
+        if (HasOrder)
+            yield return WaitForQueueSpotRoutine(shelves);
         destination = null;
         Destroy(shoppingMarker.gameObject);
         shoppingMarker = null;
         shoppingRoutine = null;
+        shoppingDeadline = 0f;
         if (!HasOrder)
         {
             Debug.LogWarning(
@@ -415,6 +502,17 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
             JoinCheckoutQueue();
             if (!registered)
                 LeaveStore();
+        }
+    }
+
+    // Queue is full: keep the basket and wander inside the store until a spot opens.
+    // Nothing yields between the last IsFull check and JoinCheckoutQueue, so a free spot cannot be lost.
+    IEnumerator WaitForQueueSpotRoutine(List<ShelfInventory> shelves)
+    {
+        while (checkoutQueue != null && checkoutQueue.IsFull)
+        {
+            yield return WalkToRoutine(PickWanderPoint(shelves), float.PositiveInfinity);
+            yield return null; // a frame every pass, so an unreachable point never spins
         }
     }
 
@@ -739,13 +837,7 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
     /// <summary>Called by CustomerQueue after a successful cashier transaction.</summary>
     public void LeaveStore()
     {
-        UnwatchShelves();
-        if (shoppingRoutine != null)
-            StopCoroutine(shoppingRoutine);
-        shoppingRoutine = null;
-        if (deliveryRoutine != null)
-            StopCoroutine(deliveryRoutine);
-        deliveryRoutine = null;
+        StopRoutines();
         ReleaseReservations();
         ReturnUndeliveredItems();
         registered = false;
@@ -766,6 +858,128 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
         }
 
         SetDestination(exitPoint);
+    }
+
+    void StopRoutines()
+    {
+        UnwatchShelves();
+        if (shoppingRoutine != null)
+            StopCoroutine(shoppingRoutine);
+        shoppingRoutine = null;
+        if (deliveryRoutine != null)
+            StopCoroutine(deliveryRoutine);
+        deliveryRoutine = null;
+    }
+
+    // Forgets whatever the customer was doing, so a loaded save can set the behaviour. Keeps the basket.
+    void ResetShoppingState()
+    {
+        StopRoutines();
+        ReleaseReservations();
+        if (shoppingMarker != null)
+            Destroy(shoppingMarker.gameObject);
+        shoppingMarker = null;
+        shoppingDeadline = 0f;
+        destination = null;
+        didReachPoint = false;
+        wants.Clear();
+    }
+
+    // A re-rolled want list must not ask again for what the basket already holds.
+    void SubtractBasketFromWants()
+    {
+        foreach (var item in shoppingItems)
+        {
+            if (!item.collected || item.product == null)
+                continue;
+            var key = item.product.Definition.GroupKey;
+            var want = wants.Find(candidate =>
+                candidate.remaining > 0 && candidate.groupKey == key
+            );
+            if (want != null)
+                want.remaining--;
+        }
+    }
+
+    /// <summary>Save: the products this customer carries (basket or counter). Skips held or claimed ones.</summary>
+    public void GetBasket(List<Carriable> products)
+    {
+        products.Clear();
+        foreach (var item in shoppingItems)
+        {
+            if (!item.collected || item.product == null)
+                continue;
+            var carriable = item.product.Carriable;
+            if (carriable.IsHeld || carriable.IsClaimed)
+                continue;
+            products.Add(carriable);
+        }
+    }
+
+    /// <summary>Load, before the world is cleared: forget live state so destroying this customer returns nothing to a shelf.</summary>
+    public void DiscardForLoad()
+    {
+        ResetShoppingState();
+        shoppingItems.Clear();
+        order.Clear();
+    }
+
+    /// <summary>Load: puts the customer back where it stood. Moves the agent the NavMesh way.</summary>
+    public void WarpTo(Vector3 position, float yaw)
+    {
+        transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
+        if (!useNavMeshAgent || agent == null || !agent.enabled)
+            return;
+        if (agent.isOnNavMesh)
+            agent.Warp(position);
+        else
+            PlaceOnNavMesh();
+    }
+
+    /// <summary>Load: puts these products back in the basket (hidden, carried by the customer).</summary>
+    public void RestoreBasket(IReadOnlyList<Carriable> products)
+    {
+        ResetShoppingState();
+        shoppingItems.Clear();
+        foreach (var carriable in products)
+        {
+            if (carriable == null || !carriable.TryGetComponent(out ProductCarriable product))
+                continue;
+            product.transform.SetParent(transform, true);
+            carriable.Unfreeze(); // it may have been frozen on the counter
+            carriable.Body.isKinematic = true;
+            carriable.Body.useGravity = false;
+            product.gameObject.SetActive(false);
+            shoppingItems.Add(new ShoppingItem { product = product, collected = true });
+        }
+        RebuildCollectedOrder();
+    }
+
+    /// <summary>Load: keeps shopping. remainingLifetime below 0 starts shopping from the beginning.</summary>
+    public void ResumeShopping(float remainingLifetime)
+    {
+        ResetShoppingState();
+        State = CustomerState.Shopping;
+        shoppingRoutine = StartCoroutine(ShopAfterSpawnPause(remainingLifetime));
+    }
+
+    /// <summary>Load: stands in the checkout line again. Leaves if there is nothing to pay for or no room.</summary>
+    public void ResumeInQueue(int queueIndex)
+    {
+        ResetShoppingState();
+        if (checkoutQueue == null)
+            checkoutQueue = FindFirstObjectByType<CustomerQueue>();
+        savedQueueIndex = queueIndex;
+        State = CustomerState.JoiningQueue;
+        checkoutReadyRaised = false;
+        checkoutStarted = false;
+        if (!HasOrder || checkoutQueue == null || !checkoutQueue.JoinRestored(this))
+        {
+            Debug.LogWarning($"{name}: could not rejoin the checkout line, so it leaves.", this);
+            LeaveStore();
+            return;
+        }
+        registered = true;
     }
 
     public void CancelAndLeave()
@@ -1167,13 +1381,7 @@ public class CustomerAI : MonoBehaviour, IOrderedCheckoutCustomer
 
     void OnDisable()
     {
-        UnwatchShelves();
-        if (shoppingRoutine != null)
-            StopCoroutine(shoppingRoutine);
-        shoppingRoutine = null;
-        if (deliveryRoutine != null)
-            StopCoroutine(deliveryRoutine);
-        deliveryRoutine = null;
+        StopRoutines();
         ReleaseReservations();
         ReturnUndeliveredItems();
         if (shoppingMarker != null)

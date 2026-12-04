@@ -185,6 +185,30 @@ public class ListStyle
     };
 }
 
+/// <summary>The full-screen cover, loading bar and label SceneTransition builds in code when it has no prefab.</summary>
+[Serializable]
+public class TransitionStyle
+{
+    public Color coverColor = Color.black;
+    public Color barTrackColor = new(0.06f, 0.07f, 0.1f, 1f);
+    public Color barFillColor = new(0.35f, 0.4f, 0.5f, 1f);
+
+    [Min(1f)]
+    public float barWidth = 600f;
+
+    [Min(1f)]
+    public float barHeight = 16f;
+
+    [Tooltip("Gap between the bottom of the screen and the bar, in pixels.")]
+    [Min(0f)]
+    public float barBottomOffset = 120f;
+
+    [Tooltip("Gap between the bar and its label.")]
+    [Min(0f)]
+    public float labelGap = 16f;
+    public UITextStyle labelStyle = new() { size = 22f };
+}
+
 /// <summary>
 /// Authored look of the built-in order and furniture screens (and the desktop window frame, when assigned
 /// there). Defaults match the desktop's current look, so an empty asset looks the same as the desktop.
@@ -203,9 +227,13 @@ public class UIStyle : ScriptableObject
     [SerializeField]
     ListStyle list = new();
 
+    [SerializeField]
+    TransitionStyle transition = new();
+
     public WindowStyle Window => window;
     public ButtonStyle Button => button;
     public ListStyle List => list;
+    public TransitionStyle Transition => transition;
 
     /// <summary>The default look, used when a screen has no UI Style assigned.</summary>
     public static UIStyle Fallback

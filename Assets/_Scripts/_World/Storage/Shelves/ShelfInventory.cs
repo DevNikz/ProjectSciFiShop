@@ -59,6 +59,7 @@ public class ShelfInventory : MonoBehaviour
         public Transform previousParent;
         public bool gravity;
         public bool kinematic;
+        public int storedFrame;
         public CustomerAI customer;
     }
 
@@ -148,7 +149,11 @@ public class ShelfInventory : MonoBehaviour
 
     void Start()
     {
-        if (autoFillOnStart)
+        if (!autoFillOnStart)
+            return;
+        if (!string.IsNullOrEmpty(SaveSession.PendingSlot)) // the save puts the stock back
+            Debug.Log($"{name}: auto-fill skipped, a save is about to load.", this);
+        else
             AutoFill();
     }
 
@@ -284,6 +289,93 @@ public class ShelfInventory : MonoBehaviour
         return null;
     }
 
+    /// <summary>The stocked items and the index of the slot each one sits in (for saving).</summary>
+    public void GetStored(List<Carriable> items, List<int> slotIndices)
+    {
+        items.Clear();
+        slotIndices.Clear();
+        foreach (var entry in entries)
+        {
+            if (entry.item == null)
+                continue;
+            int index = -1;
+            for (int i = 0; i < ActiveSlots.Count; i++)
+                if (ActiveSlots[i] == entry.slot)
+                {
+                    index = i;
+                    break;
+                }
+            if (index < 0)
+                continue;
+            items.Add(entry.item);
+            slotIndices.Add(index);
+        }
+    }
+
+    /// <summary>
+    /// For loading a save: stocks the item in that slot. An item that comes back inactive (or still
+    /// waiting in the pool) is woken up first. False, with a warning saying why, if it can't be stocked.
+    /// </summary>
+    public bool TryRestoreStored(Carriable item, int slotIndex)
+    {
+        if (item == null)
+            return RejectRestore(item, "the saved item is missing");
+        if (slotIndex < 0 || slotIndex >= ActiveSlots.Count)
+            return RejectRestore(
+                item,
+                $"slot {slotIndex} does not exist ({ActiveSlots.Count} slots)"
+            );
+        var slot = ActiveSlots[slotIndex];
+        if (slot == null)
+            return RejectRestore(item, $"slot {slotIndex} was destroyed");
+        var product = item.GetComponent<ShelfProduct>();
+        if (product == null)
+            return RejectRestore(item, "it has no ShelfProduct");
+        if (product.Shelf != null)
+            return RejectRestore(item, "it is already on a shelf");
+        if (entries.Exists(entry => entry.slot == slot))
+            return RejectRestore(item, $"slot {slotIndex} is taken");
+
+        item.transform.SetParent(null, true); // so "previous parent" is the world, not the saved slot
+        EnsureAwake(item);
+        if (item.Body == null)
+            return RejectRestore(item, "it has no Rigidbody (it never woke up)");
+        StoreAtSlot(item, product, slot);
+        return true;
+    }
+
+    bool RejectRestore(Carriable item, string reason)
+    {
+        string itemName = item != null ? item.name : "(missing)";
+        Debug.LogWarning($"{name}: could not restore '{itemName}': {reason}.", this);
+        return false;
+    }
+
+    // A stocked item must be active. Saves can bring it back inactive, disabled, or still idle in the pool.
+    void EnsureAwake(Carriable item)
+    {
+        bool pooledIdle = CarriablePool.IsPooledIdle(item);
+        bool activeSelf = item.gameObject.activeSelf;
+        if (!pooledIdle && activeSelf && item.enabled && item.gameObject.activeInHierarchy)
+            return;
+
+        Debug.LogWarning(
+            $"{name}: '{item.name}' was not awake when restored (activeSelf {activeSelf}, "
+                + $"activeInHierarchy {item.gameObject.activeInHierarchy}, Carriable enabled {item.enabled}, "
+                + $"pooled idle {pooledIdle}). Waking it up.",
+            item
+        );
+        if (pooledIdle)
+            CarriablePool.TryClaimIdle(item); // in use again, so the pool never hands it out a second time
+        if (!item.gameObject.activeSelf)
+            item.gameObject.SetActive(true);
+        item.enabled = true;
+    }
+
+    /// <summary>The slot at this index (the order GetStored uses), or null if there is no such slot.</summary>
+    public Transform GetSlot(int slotIndex) =>
+        slotIndex >= 0 && slotIndex < ActiveSlots.Count ? ActiveSlots[slotIndex] : null;
+
     public Transform GetStoredSlot(ShelfProduct product)
     {
         var entry = entries.Find(candidate => candidate.product == product);
@@ -381,17 +473,54 @@ public class ShelfInventory : MonoBehaviour
             previousParent = item.transform.parent,
             gravity = body.useGravity,
             kinematic = body.isKinematic,
+            storedFrame = Time.frameCount,
         };
+        if (item.IsLodFrozen) // the LOD made it kinematic: the loose state to give back is a normal body
+        {
+            entry.kinematic = false;
+            item.IsLodFrozen = false;
+        }
         body.linearVelocity = Vector3.zero;
         body.angularVelocity = Vector3.zero;
         body.useGravity = false;
         body.isKinematic = true;
-        item.transform.SetParent(slot, false);
-        item.transform.localPosition = product.PlacementOffset;
-        item.transform.localRotation = product.PlacementRotation;
+        PlaceAtSlot(item, product, slot);
         product.Shelf = this;
         entries.Add(entry);
         Changed?.Invoke();
+    }
+
+    static void PlaceAtSlot(Carriable item, ShelfProduct product, Transform slot)
+    {
+        item.transform.SetParent(slot, false);
+        item.transform.localPosition = product.PlacementOffset;
+        item.transform.localRotation = product.PlacementRotation;
+    }
+
+    // A stocked item must stay kinematic on its slot. Anything that makes it dynamic lets it fall.
+    static bool IsPinnedToSlot(Entry entry) =>
+        entry.item.Body != null
+        && entry.item.Body.isKinematic
+        && entry.item.transform.parent == entry.slot;
+
+    void RepinEntry(Entry entry)
+    {
+        var item = entry.item;
+        Debug.LogWarning(
+            $"{name}: '{item.name}' was made dynamic while stocked (IsLodFrozen {item.IsLodFrozen}, "
+                + $"{Time.frameCount - entry.storedFrame} frame(s) after stocking). Pinning it back.",
+            item
+        );
+        var body = item.Body;
+        if (!body.isKinematic) // velocity can't be set on a kinematic body
+        {
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+        }
+        body.useGravity = false;
+        body.isKinematic = true;
+        item.IsLodFrozen = false;
+        PlaceAtSlot(item, entry.product, entry.slot);
     }
 
     public bool TryTake(Carriable item, Interactor who)
@@ -406,9 +535,7 @@ public class ShelfInventory : MonoBehaviour
         {
             item.Body.isKinematic = true;
             item.Body.useGravity = false;
-            item.transform.SetParent(entry.slot, false);
-            item.transform.localPosition = entry.product.PlacementOffset;
-            item.transform.localRotation = entry.product.PlacementRotation;
+            PlaceAtSlot(item, entry.product, entry.slot);
             return false;
         }
         entry.product.Shelf = null;
@@ -467,14 +594,34 @@ public class ShelfInventory : MonoBehaviour
     void LateUpdate()
     {
         for (int i = entries.Count - 1; i >= 0; i--)
-            if (
-                entries[i].item == null
-                || entries[i].product == null
-                || entries[i].slot == null
-                || entries[i].item.IsHeld
-                || entries[i].item.IsClaimed
-                || entries[i].item.transform.parent != entries[i].slot
-            )
-                ReleaseEntry(entries[i]);
+        {
+            string reason = GetDropReason(entries[i]);
+            if (reason == null)
+            {
+                if (!IsPinnedToSlot(entries[i]))
+                    RepinEntry(entries[i]);
+                continue;
+            }
+            Debug.Log($"{name}: an item left the shelf ({reason}).", this);
+            ReleaseEntry(entries[i]);
+        }
+    }
+
+    // Null while the entry is still properly stocked.
+    static string GetDropReason(Entry entry)
+    {
+        if (entry.item == null)
+            return "it was destroyed";
+        if (entry.product == null)
+            return $"'{entry.item.name}' lost its ShelfProduct";
+        if (entry.slot == null)
+            return $"'{entry.item.name}' lost its slot";
+        if (entry.item.IsHeld)
+            return $"'{entry.item.name}' was picked up";
+        if (entry.item.IsClaimed)
+            return $"'{entry.item.name}' was grabbed";
+        if (entry.item.transform.parent != entry.slot)
+            return $"'{entry.item.name}' was moved off its slot";
+        return null;
     }
 }

@@ -8,7 +8,12 @@ public class CarriablePhysicsLOD : PhysicsLODBase<Carriable>
 
     protected override Rigidbody GetBody(Carriable item) => item.Body;
 
-    protected override bool IsBusy(Carriable item) => item.IsHeld || item.IsClaimed;
+    // A stocked product is held in place by its shelf (kinematic): the LOD must not thaw it.
+    protected override bool IsBusy(Carriable item) =>
+        item.IsHeld || item.IsClaimed || IsStocked(item);
+
+    static bool IsStocked(Carriable item) =>
+        item.TryGetComponent(out ShelfProduct product) && product.Shelf != null;
 
     protected override bool IsFrozen(Carriable item) => item.IsLodFrozen;
 

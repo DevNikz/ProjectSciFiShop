@@ -123,8 +123,11 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 7554385323920893195}
-  - component: {fileID: 7292698380861168809}
   - component: {fileID: 7612751181988966833}
+  - component: {fileID: 7292698380861168809}
+  - component: {fileID: 2804127126087670349}
+  - component: {fileID: 3676292959814196914}
+  - component: {fileID: 2151851525129174551}
   m_Layer: 0
   m_Name: Customer
   m_TagString: Untagged
@@ -149,49 +152,6 @@ Transform:
   - {fileID: 2956955165746690950}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &7292698380861168809
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6840282631477672165}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4abbec53992c2074199fc4ef3431399c, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CustomerAI
-  checkoutQueue: {fileID: 0}
-  exitPoint: {fileID: 0}
-  arrivalTolerance: 0.15
-  spawnPause: 0.5
-  useNavMeshAgent: 1
-  walkSpeed: 3.5
-  turnSpeed: 540
-  snapToQueueMarker: 0
-  destroyAfterLeaving: 1
-  joinQueueOnStart: 1
-  cashOverpay: 5
-  randomizeCashOverpay: 1
-  minimumCashOverpay: 1
-  maximumCashOverpay: 19
-  minimumProductTypes: 1
-  maximumProductTypes: 2
-  maximumQuantityPerProduct: 2
-  shelfPickupDelay: 0.3
-  shelfTravelTimeout: 25
-  shelfLeaveDelay: 0.3
-  minimumLifetime: 15
-  maximumLifetime: 45
-  brandLoyaltyChance: 0.4
-  onlyWantGroupedProducts: 1
-  brandWaitSeconds: 12
-  wanderRadius: 5
-  shelfLookDelay: 0.6
-  ticketPatience: 20
-  flightDuration: 0.3
-  placeInterval: 0.05
-  arcHeight: 0.25
 --- !u!195 &7612751181988966833
 NavMeshAgent:
   m_ObjectHideFlags: 0
@@ -214,6 +174,132 @@ NavMeshAgent:
   m_BaseOffset: 0
   m_WalkableMask: 4294967295
   m_ObstacleAvoidanceType: 4
+--- !u!114 &7292698380861168809
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6840282631477672165}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4abbec53992c2074199fc4ef3431399c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CustomerAI
+  checkoutQueue: {fileID: 0}
+  exitPoint: {fileID: 0}
+  arrivalTolerance: 0.15
+  spawnPause: 0.5
+  minimumHeight: 1.5
+  maximumHeight: 2
+  capsuleVisual: {fileID: 8997405238543706296}
+  headVisual: {fileID: 2956955165746690950}
+  useNavMeshAgent: 1
+  walkSpeed: 3.5
+  turnSpeed: 540
+  snapToQueueMarker: 0
+  destroyAfterLeaving: 1
+  joinQueueOnStart: 1
+  cashOverpay: 5
+  randomizeCashOverpay: 1
+  minimumCashOverpay: 1
+  maximumCashOverpay: 25
+  minimumProductTypes: 1
+  maximumProductTypes: 4
+  maximumQuantityPerProduct: 2
+  shelfPickupDelay: 0.3
+  shelfTravelTimeout: 25
+  shelfLeaveDelay: 0.3
+  minimumLifetime: 15
+  maximumLifetime: 45
+  brandLoyaltyChance: 0.4
+  onlyWantGroupedProducts: 1
+  brandWaitSeconds: 12
+  wanderRadius: 5
+  shelfLookDelay: 0.6
+  ticketPatience: 20
+  flightDuration: 0.3
+  placeInterval: 0.05
+  arcHeight: 0.2
+--- !u!114 &2804127126087670349
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6840282631477672165}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5573f13c0b5068e4b85d242e988b96c3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CustomerSaveAdapter
+  position: {x: 0, y: 0, z: 0}
+  yaw: 0
+  state: 0
+  isInQueue: 0
+  queueIndex: -1
+  remainingLifetime: -1
+  basketProducts: []
+  basketDefinitions: []
+--- !u!114 &3676292959814196914
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6840282631477672165}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: baff8732cd3074ef88b34f9cc487846d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp-firstpass::ES3Internal.ES3Prefab
+  prefabId: 2900581809003586374
+  localRefs:
+    _Keys:
+    - {fileID: 232803292414405938}
+    - {fileID: 8737373419820052362}
+    - {fileID: 2100000, guid: 31321ba15b8f8eb4c954353edc038b1d, type: 2}
+    - {fileID: 4800000, guid: e6e9a19c3678ded42a3bc431ebef7dbd, type: 3}
+    - {fileID: 4800000, guid: 36e335017ad71d54fbb10842863188ae, type: 3}
+    - {fileID: 10208, guid: 0000000000000000e000000000000000, type: 0}
+    - {fileID: 10207, guid: 0000000000000000e000000000000000, type: 0}
+    - {fileID: 4800000, guid: 933532a4fcc9baf4fa0491de14d08ed7, type: 3}
+    - {fileID: 7292698380861168809}
+    - {fileID: 6840282631477672165}
+    - {fileID: 4145929309087356985}
+    - {fileID: 4304034076310690007}
+    - {fileID: 772110219062904508}
+    - {fileID: 3289452309169822771}
+    - {fileID: 8997405238543706296}
+    - {fileID: 8633805143975289925}
+    - {fileID: 7554385323920893195}
+    - {fileID: 3676292959814196914}
+    - {fileID: 2151851525129174551}
+    - {fileID: 7612751181988966833}
+    - {fileID: 2160578572717722419}
+    - {fileID: 2956955165746690950}
+    _Values: 929a66fc3a690428eb6b5dab12380625a3ccae58d71c4b5b08814b570c30b83e53b3d30345cc613571c885b918bf1c1b54de348b7bc79452e6c204bcb45c35454ee0a8a19bfc20296a78e70f969243489cd0fcd103d23d73e17e17f82ee21532fdca06f967beb75002a2dffc207b4478074d20e45f63417a5ccb3fe31ad7054c72e6ed3373b51f59884cd060f3405365c6610e1e3ece2c600c809c9c7fd43526a82c8b3a8e1104502ec75c1292e08662
+--- !u!114 &2151851525129174551
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6840282631477672165}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9cfcc9ceea0bf419cb3bcaf548c2600d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp-firstpass::ES3AutoSave
+  saveLayer: 0
+  saveTag: 0
+  saveName: 0
+  saveHideFlags: 0
+  saveActive: 0
+  saveChildren: 0
+  saveDestroyed: 0
+  componentsToSave:
+  - {fileID: 2804127126087670349}
 --- !u!1 &8633805143975289925
 GameObject:
   m_ObjectHideFlags: 0
